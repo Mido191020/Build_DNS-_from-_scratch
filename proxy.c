@@ -6,6 +6,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h> // Provides close()
+#include <sys/select.h>
 
 typedef struct Node {
     uint16_t ID;
@@ -18,8 +19,8 @@ typedef struct Node {
 
 request_node *Head = NULL;
 
-int add(uint16_t id, struct sockaddr_in *client_data, socklen_t addr_len, char *buffer, size_t request_size) {
-    if (client_data == NULL || buffer == NULL || buffer[0] == '\0') {
+int add(uint16_t id, struct sockaddr_in *client_data, socklen_t addr_len, const void *buffer, size_t request_size) {
+    if (client_data == NULL || buffer == NULL || request_size < 12) {
         perror("empty data");
         return -1;
     }
@@ -91,7 +92,7 @@ int main() {
     char *ip_string = "127.0.0.1";
     if (!inet_pton(AF_INET, ip_string, &(local_address.sin_addr))) {
         perror("invalid IP");
-        结构close(local_socket);
+        close(local_socket);
         return 1;
     }
 
@@ -154,20 +155,43 @@ int main() {
         struct sockaddr_in google_addr;
         socklen_t google_addr_len = sizeof(google_addr);
 
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(upstream_sock, &rfds);
+
+        struct timeval tv;
+        tv.tv_sec = 3;
+        tv.tv_usec = 0;
+
+        int ready = select(upstream_sock + 1, &rfds, NULL, NULL, &tv);
+        if (ready == 0) {
+            fprintf(stderr, "upstream timeout\n");
+            delete(recv_id);
+            continue;
+        }
+        if (ready < 0) {
+            perror("failed to wait for upstream response");
+            delete(recv_id);
+            continue;
+        }
+
         int receved_goole_reponse = recvfrom(upstream_sock, response_buffer, sizeof(response_buffer), 0, (struct sockaddr *)&google_addr, &google_addr_len);
         if (receved_goole_reponse < 0) {
             perror("failed to receive google response");
+            delete(recv_id);
             continue;
         }
 
         if (google_addr.sin_addr.s_addr != upstream_server_address.sin_addr.s_addr || 
             google_addr.sin_port != upstream_server_address.sin_port) {
             perror("Dropped packet from untrusted source");
+            delete(recv_id);
             continue;
         }
 
         if (receved_goole_reponse < 2) {
             perror("Upstream packet too short to contain DNS ID");
+            delete(recv_id);
             continue;
         }
 

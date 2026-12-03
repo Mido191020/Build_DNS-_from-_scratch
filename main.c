@@ -11,7 +11,12 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <sys/select.h>
+#include <sys/time.h>
 #include <unistd.h>
+#ifndef INVALID_SOCKET
+#define INVALID_SOCKET (-1)
+#endif
 #define CLOSESOCKET(s) close(s)
 #define SOCKET int
 #endif
